@@ -51,6 +51,8 @@
 		<dict>
 			<key>cell</key>
 			<string>PSTextFieldSpecifier</string>
+			<key>defaults</key>
+			<string>com.local.jbtweaktemplate</string>
 			<key>key</key>
 			<string>AdBlockURLKeywordsText</string>
 			<key>label</key>
@@ -71,6 +73,8 @@
 		<dict>
 			<key>cell</key>
 			<string>PSTextFieldSpecifier</string>
+			<key>defaults</key>
+			<string>com.local.jbtweaktemplate</string>
 			<key>key</key>
 			<string>AdBlockViewKeywordsText</string>
 			<key>label</key>
