@@ -1,0 +1,49 @@
+name: Build Jailbreak APT Repo
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Theos and repo tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dpkg-dev
+          git clone --recursive https://github.com/theos/theos.git "$HOME/theos"
+          sudo "$HOME/theos/bin/bootstrap.sh"
+          git clone --depth 1 https://github.com/theos/sdks.git "$HOME/theos/sdks"
+
+      - name: Build deb and generate APT repo
+        run: |
+          export THEOS="$HOME/theos"
+          chmod +x build_repo.sh
+          ./build_repo.sh
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: repo
+
+  deploy:
+    needs: build
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

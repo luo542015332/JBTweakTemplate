@@ -1,0 +1,9 @@
+Package: com.local.jbtweaktemplate
+Name: JBTweakTemplate
+Version: 0.0.3
+Architecture: iphoneos-arm64
+Description: Clean Theos tweak template with configurable ad blocking and PreferenceLoader settings.
+Maintainer: Local Developer
+Author: Local Developer
+Section: Tweaks
+Depends: mobilesubstrate (>= 0.9.5000), preferenceloader
