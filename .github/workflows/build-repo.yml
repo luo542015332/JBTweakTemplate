@@ -22,11 +22,9 @@ jobs:
 
       - name: Install Theos and repo tools
         run: |
-          sudo apt-get update
+          export THEOS="$HOME/theos"
+          curl -fsSL https://raw.githubusercontent.com/theos/theos/master/bin/install-theos | bash
           sudo apt-get install -y dpkg-dev
-          git clone --recursive https://github.com/theos/theos.git "$HOME/theos"
-          sudo "$HOME/theos/bin/bootstrap.sh"
-          git clone --depth 1 https://github.com/theos/sdks.git "$HOME/theos/sdks"
 
       - name: Build deb and generate APT repo
         run: |
