@@ -64,7 +64,10 @@ static void JBSetPreference(NSString *key, id value) {
         if (arrayKey == nil) {
             continue;
         }
-        NSString *text = [self preferenceValueForSpecifier:specifier];
+        NSString *text = JBGetPreference(key);
+        if (![text isKindOfClass:[NSString class]]) {
+            continue;
+        }
         NSArray<NSString *> *items = [self parseKeywords:text];
         JBSetPreference(arrayKey, items);
         JBSetPreference(key, nil);
