@@ -128,6 +128,42 @@ static void JBApplyHide(UIView *view) {
 
 %end
 
+// 视频内广告：中文「广告」角标 / "广告" 文案所在的控件整块隐藏
+static void JBHideByAdText(UIView *view) {
+    if ([view isKindOfClass:[UILabel class]]) {
+        UILabel *label = (UILabel *)view;
+        NSString *text = label.text;
+        if (text.length == 0 || text.length > 12) {
+            return;
+        }
+        if ([text containsString:@"广告"] || [text.lowercaseString isEqualToString:@"ad"]) {
+            UIView *container = view.superview ?: view;
+            if (JBVerboseLogEnabled()) {
+                NSLog(@"[JBTweakTemplate] hide ad label container: %@", NSStringFromClass([container class]));
+            }
+            JBApplyHide(container);
+        }
+    }
+}
+
+%hook UILabel
+
+- (void)setText:(NSString *)text {
+    %orig;
+    if (JBTweakEnabled() && [JBAdBlockManager enabled]) {
+        JBHideByAdText(self);
+    }
+}
+
+- (void)didMoveToWindow {
+    %orig;
+    if (JBTweakEnabled() && [JBAdBlockManager enabled]) {
+        JBHideByAdText(self);
+    }
+}
+
+%end
+
 %ctor {
     [JBAdBlockManager registerProtocol];
     [JBAdSuppressor install];
