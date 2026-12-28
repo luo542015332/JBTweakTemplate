@@ -12,41 +12,51 @@ static BOOL JBTweakEnabled(void) {
 }
 
 static BOOL JBVerboseLogEnabled(void) {
-    CFBooleanRef value = (CFBooleanRef)CFPreferencesCopyAppValue(
-        CFSTR("AdBlockVerboseLog"), CFSTR("com.local.jbtweaktemplate"));
-    BOOL enabled = (value != NULL) ? CFBooleanGetValue(value) : NO;
-    if (value != NULL) {
-        CFRelease(value);
-    }
-    return enabled;
+    return [JBAdBlockManager verboseLog];
 }
 
-static BOOL JBShouldHideView(UIView *view) {
-    static NSMutableDictionary<NSString *, NSNumber *> *cache = nil;
+static NSMutableDictionary<NSString *, NSNumber *> *JBClassCache(void) {
+    static NSMutableDictionary *cache = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         cache = [NSMutableDictionary dictionary];
     });
+    return cache;
+}
 
-    NSString *name = NSStringFromClass([view class]);
-    NSNumber *cached = cache[name];
+// key = "view:<ClassName>" / "cell:<ClassName>"，缓存命中结果避免重复字符串匹配
+static BOOL JBShouldHideClass(NSString *className, NSArray<NSString *> *keywords, NSString *cacheKey) {
+    NSMutableDictionary *cache = JBClassCache();
+    NSNumber *cached = cache[cacheKey];
     if (cached != nil) {
         return cached.boolValue;
     }
-
-    BOOL matched = NO;
-    NSString *lower = name.lowercaseString;
-    for (NSString *keyword in [JBAdBlockManager viewClassKeywords]) {
-        if ([lower containsString:keyword.lowercaseString]) {
-            matched = YES;
-            break;
-        }
-    }
-    cache[name] = @(matched);
+    BOOL matched = [JBAdBlockManager matchesClassName:className against:keywords];
+    cache[cacheKey] = @(matched);
     if (JBVerboseLogEnabled()) {
-        NSLog(@"[JBTweakTemplate] view class: %@%@", name, matched ? @" (BLOCKED)" : @"");
+        NSLog(@"[JBTweakTemplate] %@ class: %@%@",
+              cacheKey.hasPrefix:@"cell" ? @"cell" : @"view",
+              className, matched ? @" (BLOCKED)" : @"");
     }
     return matched;
+}
+
+static BOOL JBShouldHideView(UIView *view) {
+    NSString *name = NSStringFromClass([view class]);
+    return JBShouldHideClass(name, [JBAdBlockManager viewClassKeywords],
+                              [@"view:" stringByAppendingString:name]);
+}
+
+static BOOL JBShouldHideCell(id cell) {
+    NSString *name = NSStringFromClass([cell class]);
+    return JBShouldHideClass(name, [JBAdBlockManager cellClassKeywords],
+                              [@"cell:" stringByAppendingString:name]);
+}
+
+static void JBApplyHide(UIView *view) {
+    view.hidden = YES;
+    view.alpha = 0.0;
+    view.userInteractionEnabled = NO;
 }
 
 %hook UIApplication
@@ -62,18 +72,56 @@ static BOOL JBShouldHideView(UIView *view) {
 
 %end
 
-static void JBApplyHide(UIView *view) {
-    view.hidden = YES;
-    view.alpha = 0.0;
-    view.userInteractionEnabled = NO;
-}
-
 %hook UIView
 
 - (void)didMoveToWindow {
     %orig;
     if (JBTweakEnabled() && [JBAdBlockManager enabled] && JBShouldHideView(self)) {
         JBApplyHide(self);
+    }
+}
+
+%end
+
+// Feed 列表中的广告条目：按 cell 类名隐藏整条广告
+%hook UITableViewCell
+
+- (void)didMoveToWindow {
+    %orig;
+    if (JBTweakEnabled() && [JBAdBlockManager enabled] && JBShouldHideCell(self)) {
+        JBApplyHide(self);
+    }
+}
+
+%end
+
+%hook UICollectionViewCell
+
+- (void)didMoveToWindow {
+    %orig;
+    if (JBTweakEnabled() && [JBAdBlockManager enabled] && JBShouldHideCell(self)) {
+        JBApplyHide(self);
+    }
+}
+
+%end
+
+// 弹窗式广告：广告控制器出现时直接关掉
+%hook UIViewController
+
+- (void)viewDidAppear:(BOOL)animated {
+    %orig;
+    if (!JBTweakEnabled() || ![JBAdBlockManager enabled]) {
+        return;
+    }
+    NSString *name = NSStringFromClass([self class]);
+    NSArray<NSString *> *popupKeywords = @[@"admodal", @"adpopup", @"adsplash",
+                                           @"advertview", @"adpage", @"interstitial"];
+    if ([JBAdBlockManager matchesClassName:name against:popupKeywords]) {
+        if (JBVerboseLogEnabled()) {
+            NSLog(@"[JBTweakTemplate] dismiss ad controller: %@", name);
+        }
+        [self dismissViewControllerAnimated:NO completion:nil];
     }
 }
 

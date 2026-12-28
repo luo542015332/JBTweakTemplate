@@ -20,10 +20,11 @@ static id JBPreferenceValue(NSString *key) {
     if (url.length == 0) {
         return NO;
     }
-    for (NSString *keyword in [JBAdBlockManager urlKeywords]) {
-        if ([url containsString:keyword.lowercaseString]) {
-            return YES;
+    if ([JBAdBlockManager matchesURL:url]) {
+        if ([JBAdBlockManager verboseLog]) {
+            NSLog(@"[JBTweakTemplate] blocked request: %@", request.URL.absoluteString);
         }
+        return YES;
     }
     return NO;
 }
@@ -53,6 +54,11 @@ static id JBPreferenceValue(NSString *key) {
     return value ? [value boolValue] : YES;
 }
 
++ (BOOL)verboseLog {
+    id value = JBPreferenceValue(@"AdBlockVerboseLog");
+    return value ? [value boolValue] : NO;
+}
+
 + (NSArray<NSString *> *)urlKeywords {
     id value = JBPreferenceValue(@"AdBlockURLKeywords");
     if ([value isKindOfClass:[NSArray class]] && [(NSArray *)value count] > 0) {
@@ -62,7 +68,8 @@ static id JBPreferenceValue(NSString *key) {
     return @[@"/ad/", @"/ads/", @"adservice", @"adserver", @"admob", @"doubleclick.net",
              @"gdt.qq.com", @"ad.xiaomi.com", @"pangolin", @"csjunion", @"baidumobads",
              @"mintegral", @"unityads", @"vungle", @"inmobi", @"applovin", @"/adx/",
-             @"/adfeed", @"/adsdk/", @"adload", @"adinfo", @"adrequest"];
+             @"/adfeed", @"/adsdk/", @"adload", @"adinfo", @"adrequest", @"ad_log",
+             @"adreport", @"adsplash", @"adlian", @"adapi"];
 }
 
 + (NSArray<NSString *> *)viewClassKeywords {
@@ -72,7 +79,36 @@ static id JBPreferenceValue(NSString *key) {
     }
     return @[@"adview", @"adbanner", @"advert", @"adsdk", @"splashad",
              @"nativead", @"feedad", @"rewardad", @"bannerad", @"interstitialad",
-             @"pangolin", @"csj", @"gdtad", @"bunative", @"mtgad", @"baidumobad"];
+             @"pangolin", @"csj", @"gdtad", @"bunative", @"mtgad", @"baidumobad",
+             @"adcell", @"aditem", @"adslot", @"adcontainer", @"adcard"];
+}
+
++ (NSArray<NSString *> *)cellClassKeywords {
+    id value = JBPreferenceValue(@"AdBlockCellKeywords");
+    if ([value isKindOfClass:[NSArray class]] && [(NSArray *)value count] > 0) {
+        return value;
+    }
+    return @[@"adcell", @"aditem", @"adsitem", @"adbanner", @"adfeed", @"adcard",
+             @"advertcell", @"nativead", @"bannerad", @"splashad"];
+}
+
++ (BOOL)matchesURL:(NSString *)lowerURL {
+    for (NSString *keyword in [self urlKeywords]) {
+        if ([lowerURL containsString:keyword.lowercaseString]) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
++ (BOOL)matchesClassName:(NSString *)className against:(NSArray<NSString *> *)keywords {
+    NSString *lower = className.lowercaseString;
+    for (NSString *keyword in keywords) {
+        if ([lower containsString:keyword.lowercaseString]) {
+            return YES;
+        }
+    }
+    return NO;
 }
 
 + (void)registerProtocol {

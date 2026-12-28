@@ -47,6 +47,8 @@ static void JBSetPreference(NSString *key, id value) {
             [self setPreferenceValue:[self joinedKeywordsForKey:@"AdBlockURLKeywords" fallback:@[]] specifier:specifier];
         } else if ([key isEqualToString:@"AdBlockViewKeywordsText"]) {
             [self setPreferenceValue:[self joinedKeywordsForKey:@"AdBlockViewKeywords" fallback:@[]] specifier:specifier];
+        } else if ([key isEqualToString:@"AdBlockCellKeywordsText"]) {
+            [self setPreferenceValue:[self joinedKeywordsForKey:@"AdBlockCellKeywords" fallback:@[]] specifier:specifier];
         }
     }
 }
@@ -60,6 +62,8 @@ static void JBSetPreference(NSString *key, id value) {
             arrayKey = @"AdBlockURLKeywords";
         } else if ([key isEqualToString:@"AdBlockViewKeywordsText"]) {
             arrayKey = @"AdBlockViewKeywords";
+        } else if ([key isEqualToString:@"AdBlockCellKeywordsText"]) {
+            arrayKey = @"AdBlockCellKeywords";
         }
         if (arrayKey == nil) {
             continue;

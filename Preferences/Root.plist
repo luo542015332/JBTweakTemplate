@@ -90,6 +90,28 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
+			<string>Custom Cell Class Keywords (comma separated, blank = defaults)</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSTextFieldSpecifier</string>
+			<key>defaults</key>
+			<string>com.local.jbtweaktemplate</string>
+			<key>key</key>
+			<string>AdBlockCellKeywordsText</string>
+			<key>label</key>
+			<string>Cell Keywords</string>
+			<key>isEditable</key>
+			<true/>
+			<key>autocapitalizationType</key>
+			<string>None</string>
+			<key>autocorrectionType</key>
+			<string>No</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
 			<string>Diagnostics</string>
 		</dict>
 		<dict>
