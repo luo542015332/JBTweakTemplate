@@ -191,12 +191,35 @@ static NSArray<NSString *> *JBAdLinkTokens(void) {
     return NO;
 }
 
++ (NSArray<UIWindow *> *)allWindows {
+    NSMutableArray<UIWindow *> *windows = [NSMutableArray array];
+    UIApplication *app = [UIApplication sharedApplication];
+    for (UIScene *scene in app.connectedScenes) {
+        if (![scene isKindOfClass:[UIWindowScene class]]) {
+            continue;
+        }
+        UIWindowScene *windowScene = (UIWindowScene *)scene;
+        for (UIWindow *window in windowScene.windows) {
+            [windows addObject:window];
+        }
+    }
+    if (windows.count == 0) {
+        // 兜底：个别场景 connectedScenes 为空时用旧接口（已弃用，需抑制警告）
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        for (UIWindow *window in app.windows) {
+            [windows addObject:window];
+        }
+#pragma clang diagnostic pop
+    }
+    return windows;
+}
+
 + (void)scanAdWindows {
     if (![JBAdBlockManager enabled]) {
         return;
     }
-    UIApplication *app = [UIApplication sharedApplication];
-    for (UIWindow *window in app.windows) {
+    for (UIWindow *window in [self allWindows]) {
         if (window.hidden || window.rootViewController == nil) {
             continue;
         }
