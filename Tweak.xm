@@ -1,5 +1,6 @@
 #import <UIKit/UIKit.h>
 #import "AdBlockManager.h"
+#import "AdSuppressor.h"
 
 static BOOL JBTweakEnabled(void) {
     CFBooleanRef value = (CFBooleanRef)CFPreferencesCopyAppValue(
@@ -129,5 +130,6 @@ static void JBApplyHide(UIView *view) {
 
 %ctor {
     [JBAdBlockManager registerProtocol];
+    [JBAdSuppressor install];
     NSLog(@"[JBTweakTemplate] ctor enabled=%d", JBTweakEnabled());
 }

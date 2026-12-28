@@ -5,7 +5,7 @@ THEOS_PACKAGE_SCHEME ?= rootless
 include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = JBTweakTemplate
-JBTweakTemplate_FILES = Tweak.xm AdBlockManager.m
+JBTweakTemplate_FILES = Tweak.xm AdBlockManager.m AdSuppressor.m
 JBTweakTemplate_CFLAGS = -fobjc-arc
 
 include $(THEOS_MAKE_PATH)/tweak.mk

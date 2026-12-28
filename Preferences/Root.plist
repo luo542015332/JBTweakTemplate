@@ -44,6 +44,18 @@
 		</dict>
 		<dict>
 			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>defaults</key>
+			<string>com.local.jbtweaktemplate</string>
+			<key>key</key>
+			<string>AdSuppressorEnabled</string>
+			<key>label</key>
+			<string>Suppress Ad APIs</string>
+			<key>default</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
 			<string>Custom URL Keywords (comma separated, blank = defaults)</string>
