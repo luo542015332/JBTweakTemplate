@@ -59,7 +59,10 @@ static id JBPreferenceValue(NSString *key) {
         return value;
     }
     // 默认通用广告域名/路径片段；可用 defaults write 覆盖该 key（无需重编译）
-    return @[@"/ad/", @"/ads/", @"adservice", @"adserver", @"admob", @"doubleclick.net", @"gdt.qq.com"];
+    return @[@"/ad/", @"/ads/", @"adservice", @"adserver", @"admob", @"doubleclick.net",
+             @"gdt.qq.com", @"ad.xiaomi.com", @"pangolin", @"csjunion", @"baidumobads",
+             @"mintegral", @"unityads", @"vungle", @"inmobi", @"applovin", @"/adx/",
+             @"/adfeed", @"/adsdk/", @"adload", @"adinfo", @"adrequest"];
 }
 
 + (NSArray<NSString *> *)viewClassKeywords {
@@ -67,7 +70,9 @@ static id JBPreferenceValue(NSString *key) {
     if ([value isKindOfClass:[NSArray class]] && [(NSArray *)value count] > 0) {
         return value;
     }
-    return @[@"adview", @"adbanner", @"advert", @"adsdk", @"splashad"];
+    return @[@"adview", @"adbanner", @"advert", @"adsdk", @"splashad",
+             @"nativead", @"feedad", @"rewardad", @"bannerad", @"interstitialad",
+             @"pangolin", @"csj", @"gdtad", @"bunative", @"mtgad", @"baidumobad"];
 }
 
 + (void)registerProtocol {

@@ -62,12 +62,18 @@ static BOOL JBShouldHideView(UIView *view) {
 
 %end
 
+static void JBApplyHide(UIView *view) {
+    view.hidden = YES;
+    view.alpha = 0.0;
+    view.userInteractionEnabled = NO;
+}
+
 %hook UIView
 
 - (void)didMoveToWindow {
     %orig;
     if (JBTweakEnabled() && [JBAdBlockManager enabled] && JBShouldHideView(self)) {
-        self.hidden = YES;
+        JBApplyHide(self);
     }
 }
 
