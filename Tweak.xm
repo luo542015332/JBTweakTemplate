@@ -36,7 +36,7 @@ static BOOL JBShouldHideClass(NSString *className, NSArray<NSString *> *keywords
     cache[cacheKey] = @(matched);
     if (JBVerboseLogEnabled()) {
         NSLog(@"[JBTweakTemplate] %@ class: %@%@",
-              cacheKey.hasPrefix:@"cell" ? @"cell" : @"view",
+              [cacheKey hasPrefix:@"cell"] ? @"cell" : @"view",
               className, matched ? @" (BLOCKED)" : @"");
     }
     return matched;
