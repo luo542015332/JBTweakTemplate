@@ -191,7 +191,7 @@ static void JBHideByAdText(UIView *view) {
     }
 }
 
-@end
+%end
 
 // 广告跳转拦截：应用商店直链 / 广告落地页 URL
 %hook UIApplication
@@ -292,7 +292,7 @@ static void JBScanAdOverlaysThrottled(void) {
     }
 }
 
-@end
+%end
 
 %ctor {
     [JBAdBlockManager registerProtocol];
