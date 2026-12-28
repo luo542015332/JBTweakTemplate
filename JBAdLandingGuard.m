@@ -1,0 +1,199 @@
+#import "JBAdLandingGuard.h"
+#import "AdBlockManager.h"
+
+// 广告落地页 CTA 文案（国内 App 通用）
+static NSArray<NSString *> *JBLandingCTATexts(void) {
+    static NSArray<NSString *> *texts = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        texts = @[@"点击进入游戏", @"立即进入", @"点击下载", @"立即下载", @"下载游戏",
+                  @"免费试玩", @"马上玩", @"立即安装", @"点击安装", @"打开游戏",
+                  @"继续游戏", @"点击领取", @"立即领取", @"查看广告", @"去体验"];
+    });
+    return texts;
+}
+
+// 广告落地页/广告窗口的类名特征
+static NSArray<NSString *> *JBLandingClassTokens(void) {
+    static NSArray<NSString *> *tokens = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        tokens = @[@"landing", @"gamedownload", @"appdownload", @"applanding",
+                   @"adweb", @"webad", @"adbrowser", @"adpage", @"adpopup",
+                   @"adcontainer", @"admodal", @"interstitial", @"splashad",
+                   @"adwindow", @"adcontroller", @"floatad", @"adcard"];
+    });
+    return tokens;
+}
+
+static BOOL JBClassNameMatches(NSString *className, NSArray<NSString *> *tokens) {
+    NSString *lower = className.lowercaseString;
+    for (NSString *token in tokens) {
+        if ([lower containsString:token]) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+// 广告跳转 URL 特征：应用商店直链与广告落地页
+static NSArray<NSString *> *JBAdLinkTokens(void) {
+    static NSArray<NSString *> *tokens = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        tokens = @[@"itms-apps", @"itms://apps", @"apps.apple.com", @"pangolin",
+                   @"csj", @"gdt.qq", @"applovin", @"mintegral", @"adid",
+                   @"admob", @"adsdk", @"unionad", @"baidumobad", @"toutiao.com/ads"];
+    });
+    return tokens;
+}
+
+@implementation JBAdLandingGuard
+
+// 找到 view 所属的最近 ViewController
++ (UIViewController *)ownerControllerForView:(UIView *)view {
+    UIResponder *responder = view.nextResponder;
+    while (responder != nil) {
+        if ([responder isKindOfClass:[UIViewController class]]) {
+            return (UIViewController *)responder;
+        }
+        responder = responder.nextResponder;
+    }
+    return nil;
+}
+
+// 关闭落地页：从最外层 present 的控制器往下 dismiss
++ (void)dismissLandingController:(UIViewController *)controller {
+    if (controller == nil) {
+        return;
+    }
+    UIViewController *presenting = controller.presentingViewController;
+    if (presenting != nil) {
+        [presenting dismissViewControllerAnimated:NO completion:nil];
+        return;
+    }
+    // 不是 present 出来的，就从父控制器移除
+    UIViewController *parent = controller.parentViewController;
+    if (parent != nil) {
+        [controller willMoveToParentViewController:nil];
+        [controller.view removeFromSuperview];
+        [controller removeFromParentViewController];
+        return;
+    }
+    [controller dismissViewControllerAnimated:NO completion:nil];
+}
+
++ (BOOL)isAdCTAView:(UIView *)view {
+    if (![JBAdBlockManager enabled]) {
+        return NO;
+    }
+    NSString *text = nil;
+    if ([view isKindOfClass:[UIButton class]]) {
+        UIButton *button = (UIButton *)view;
+        text = button.currentTitle ?: button.titleLabel.text;
+    } else if ([view isKindOfClass:[UILabel class]]) {
+        text = ((UILabel *)view).text;
+    } else if ([view isKindOfClass:[UITextView class]]) {
+        text = ((UITextView *)view).text;
+    }
+    if (text.length == 0) {
+        return NO;
+    }
+    for (NSString *cta in JBLandingCTATexts()) {
+        if ([text containsString:cta]) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
++ (void)handlePossibleAdCTAInView:(UIView *)view {
+    if (![JBAdBlockManager enabled]) {
+        return;
+    }
+    NSString *text = nil;
+    if ([view isKindOfClass:[UIButton class]]) {
+        UIButton *button = (UIButton *)view;
+        text = button.currentTitle ?: button.titleLabel.text;
+    } else if ([view isKindOfClass:[UILabel class]]) {
+        text = ((UILabel *)view).text;
+    } else if ([view isKindOfClass:[UITextView class]]) {
+        text = ((UITextView *)view).text;
+    }
+    if (text.length == 0) {
+        return;
+    }
+    for (NSString *cta in JBLandingCTATexts()) {
+        if ([text containsString:cta]) {
+            UIViewController *owner = [self ownerControllerForView:view];
+            if ([JBAdBlockManager verboseLog]) {
+                NSLog(@"[JBTweakTemplate] ad landing CTA '%@' -> dismiss %@",
+                      text, owner ? NSStringFromClass([owner class]) : @"nil");
+            }
+            view.hidden = YES;
+            view.userInteractionEnabled = NO;
+            if (owner != nil) {
+                [self dismissLandingController:owner];
+            }
+            return;
+        }
+    }
+}
+
++ (BOOL)shouldBlockOpenURL:(NSString *)url {
+    if (![JBAdBlockManager enabled] || url.length == 0) {
+        return NO;
+    }
+    NSString *lower = url.lowercaseString;
+    for (NSString *token in JBAdLinkTokens()) {
+        if ([lower containsString:token]) {
+            if ([JBAdBlockManager verboseLog]) {
+                NSLog(@"[JBTweakTemplate] blocked openURL: %@", url);
+            }
+            return YES;
+        }
+    }
+    return NO;
+}
+
++ (BOOL)shouldBlockWebURL:(NSString *)url {
+    if (![JBAdBlockManager enabled] || url.length == 0) {
+        return NO;
+    }
+    NSString *lower = url.lowercaseString;
+    // 广告落地页常见特征：应用商店跳转、游戏下载域名、广告 SDK 落地页
+    for (NSString *token in JBAdLinkTokens()) {
+        if ([lower containsString:token]) {
+            if ([JBAdBlockManager verboseLog]) {
+                NSLog(@"[JBTweakTemplate] blocked web URL: %@", url);
+            }
+            return YES;
+        }
+    }
+    return NO;
+}
+
++ (void)scanAdWindows {
+    if (![JBAdBlockManager enabled]) {
+        return;
+    }
+    UIApplication *app = [UIApplication sharedApplication];
+    for (UIWindow *window in app.windows) {
+        if (window.hidden || window.rootViewController == nil) {
+            continue;
+        }
+        NSString *windowClass = NSStringFromClass([window class]);
+        NSString *rootClass = NSStringFromClass([window.rootViewController class]);
+        BOOL isAdWindow = JBClassNameMatches(windowClass, JBLandingClassTokens()) ||
+                          JBClassNameMatches(rootClass, JBLandingClassTokens());
+        if (isAdWindow) {
+            if ([JBAdBlockManager verboseLog]) {
+                NSLog(@"[JBTweakTemplate] hide ad window: %@ / %@", windowClass, rootClass);
+            }
+            window.hidden = YES;
+            window.rootViewController = nil;
+        }
+    }
+}
+
+@end

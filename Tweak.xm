@@ -1,6 +1,8 @@
 #import <UIKit/UIKit.h>
+#import <WebKit/WebKit.h>
 #import "AdBlockManager.h"
 #import "AdSuppressor.h"
+#import "JBAdLandingGuard.h"
 
 static BOOL JBTweakEnabled(void) {
     CFBooleanRef value = (CFBooleanRef)CFPreferencesCopyAppValue(
@@ -160,6 +162,75 @@ static void JBHideByAdText(UIView *view) {
     if (JBTweakEnabled() && [JBAdBlockManager enabled]) {
         JBHideByAdText(self);
     }
+}
+
+%end
+
+// 广告落地页 CTA 按钮：点了会跳游戏下载，直接拦掉并关掉整页
+%hook UIButton
+
+- (BOOL)sendAction:(SEL)action to:(id)target forEvent:(UIEvent *)event {
+    if (JBTweakEnabled() && [JBAdBlockManager enabled] && [JBAdLandingGuard isAdCTAView:self]) {
+        [JBAdLandingGuard handlePossibleAdCTAInView:self];
+        return YES;
+    }
+    return %orig;
+}
+
+%end
+
+// 广告跳转拦截：应用商店直链 / 广告落地页 URL
+%hook UIApplication
+
+- (BOOL)openURL:(NSURL *)url {
+    if (JBTweakEnabled() && [JBAdLandingGuard shouldBlockOpenURL:url.absoluteString]) {
+        return NO;
+    }
+    return %orig;
+}
+
+- (void)openURL:(NSURL *)url options:(NSDictionary<UIApplicationOpenExternalURLOptionsKey, id> *)options
+        completionHandler:(void (^)(BOOL))completion {
+    if (JBTweakEnabled() && [JBAdLandingGuard shouldBlockOpenURL:url.absoluteString]) {
+        if (completion) {
+            completion(NO);
+        }
+        return;
+    }
+    %orig;
+}
+
+%end
+
+// 广告 SDK 自建窗口：出现即隐藏
+%hook UIWindow
+
+- (void)didMoveToWindow {
+    %orig;
+    if (JBTweakEnabled() && [JBAdBlockManager enabled]) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [JBAdLandingGuard scanAdWindows];
+        });
+    }
+}
+
+%end
+
+// 广告落地页若是 WKWebView 渲染：拦掉广告页面的加载
+%hook WKWebView
+
+- (void)loadRequest:(NSURLRequest *)request {
+    if (JBTweakEnabled() && [JBAdLandingGuard shouldBlockWebURL:request.URL.absoluteString]) {
+        return;
+    }
+    %orig;
+}
+
+- (void)loadURL:(NSURL *)url {
+    if (JBTweakEnabled() && [JBAdLandingGuard shouldBlockWebURL:url.absoluteString]) {
+        return;
+    }
+    %orig;
 }
 
 %end
