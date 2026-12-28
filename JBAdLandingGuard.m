@@ -9,7 +9,8 @@ static NSArray<NSString *> *JBLandingCTATexts(void) {
         texts = @[@"点击进入游戏", @"点击进入直播间", @"点击进入", @"立即进入", @"点击下载",
                   @"立即下载", @"下载游戏", @"免费试玩", @"马上玩", @"立即安装", @"点击安装",
                   @"打开游戏", @"继续游戏", @"点击领取", @"立即领取", @"查看广告", @"去体验",
-                  @"领取优惠券", @"点击抢购", @"立即抢购", @"去直播间"];
+                  @"领取优惠券", @"点击抢购", @"立即抢购", @"去直播间", @"去玩一把",
+                  @"立即试玩", @"点击试玩", @"开玩", @"立即开玩"];
     });
     return texts;
 }
@@ -22,7 +23,8 @@ static NSArray<NSString *> *JBLandingClassTokens(void) {
         tokens = @[@"landing", @"gamedownload", @"appdownload", @"applanding",
                    @"adweb", @"webad", @"adbrowser", @"adpage", @"adpopup",
                    @"adcontainer", @"admodal", @"interstitial", @"splashad",
-                   @"adwindow", @"adcontroller", @"floatad", @"adcard"];
+                   @"adwindow", @"adcontroller", @"floatad", @"adcard",
+                   @"gamead", @"gamelanding", @"promoad", @"deeplinkad"];
     });
     return tokens;
 }
@@ -44,9 +46,20 @@ static NSArray<NSString *> *JBAdLinkTokens(void) {
     dispatch_once(&onceToken, ^{
         tokens = @[@"itms-apps", @"itms://apps", @"apps.apple.com", @"pangolin",
                    @"csj", @"gdt.qq", @"applovin", @"mintegral", @"adid",
-                   @"admob", @"adsdk", @"unionad", @"baidumobad", @"toutiao.com/ads"];
+                   @"admob", @"adsdk", @"unionad", @"baidumobad", @"toutiao.com/ads",
+                   @"gamedl", @"appdl", @"applanding", @"adlanding", @"/landing"];
     });
     return tokens;
+}
+
+// 沉浸式广告浮层上的角标文案（如「广告」「直播中」）
+static NSArray<NSString *> *JBSplashBadgeTexts(void) {
+    static NSArray<NSString *> *texts = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        texts = @[@"广告", @"直播中", @"广告中", @"Ad"];
+    });
+    return texts;
 }
 
 @implementation JBAdLandingGuard
@@ -84,20 +97,27 @@ static NSArray<NSString *> *JBAdLinkTokens(void) {
     [controller dismissViewControllerAnimated:NO completion:nil];
 }
 
+// 提取控件文案
++ (NSString *)textOfView:(UIView *)view {
+    if ([view isKindOfClass:[UIButton class]]) {
+        UIButton *button = (UIButton *)view;
+        return button.currentTitle ?: button.titleLabel.text;
+    }
+    if ([view isKindOfClass:[UILabel class]]) {
+        return ((UILabel *)view).text;
+    }
+    if ([view isKindOfClass:[UITextView class]]) {
+        return ((UITextView *)view).text;
+    }
+    return nil;
+}
+
 + (BOOL)isAdCTAView:(UIView *)view {
     if (![JBAdBlockManager enabled]) {
         return NO;
     }
-    NSString *text = nil;
-    if ([view isKindOfClass:[UIButton class]]) {
-        UIButton *button = (UIButton *)view;
-        text = button.currentTitle ?: button.titleLabel.text;
-    } else if ([view isKindOfClass:[UILabel class]]) {
-        text = ((UILabel *)view).text;
-    } else if ([view isKindOfClass:[UITextView class]]) {
-        text = ((UITextView *)view).text;
-    }
-    if (text.length == 0) {
+    NSString *text = [self textOfView:view];
+    if (text.length == 0 || text.length > 20) {
         return NO;
     }
     for (NSString *cta in JBLandingCTATexts()) {
@@ -108,19 +128,24 @@ static NSArray<NSString *> *JBAdLinkTokens(void) {
     return NO;
 }
 
+// 向上找到承载广告的那一层容器：即「直接挂在 VC 根视图下的那一层」
++ (UIView *)overlayContainerForView:(UIView *)view {
+    UIView *current = view;
+    while (current.superview != nil) {
+        UIView *parent = current.superview;
+        if (parent.superview == nil) {
+            break; // 已经是窗口根视图
+        }
+        current = parent;
+    }
+    return current;
+}
+
 + (void)handlePossibleAdCTAInView:(UIView *)view {
     if (![JBAdBlockManager enabled]) {
         return;
     }
-    NSString *text = nil;
-    if ([view isKindOfClass:[UIButton class]]) {
-        UIButton *button = (UIButton *)view;
-        text = button.currentTitle ?: button.titleLabel.text;
-    } else if ([view isKindOfClass:[UILabel class]]) {
-        text = ((UILabel *)view).text;
-    } else if ([view isKindOfClass:[UITextView class]]) {
-        text = ((UITextView *)view).text;
-    }
+    NSString *text = [self textOfView:view];
     if (text.length == 0) {
         return;
     }
@@ -128,17 +153,20 @@ static NSArray<NSString *> *JBAdLinkTokens(void) {
         if ([text containsString:cta]) {
             UIViewController *owner = [self ownerControllerForView:view];
             if ([JBAdBlockManager verboseLog]) {
-                NSLog(@"[JBTweakTemplate] ad landing CTA '%@' -> dismiss %@",
+                NSLog(@"[JBTweakTemplate] ad landing CTA '%@' -> hide overlay (owner %@)",
                       text, owner ? NSStringFromClass([owner class]) : @"nil");
             }
             view.hidden = YES;
             view.userInteractionEnabled = NO;
-            // 连同容器一起隐藏：落地页整页消失，feed 里的广告卡片整块不见
-            UIView *container = view.superview;
-            if (container != nil) {
+
+            // 隐藏 CTA 所在的整块浮层（广告图 + 角标 + CTA 一并消失）
+            UIView *container = [self overlayContainerForView:view];
+            if (container != nil && container != view) {
                 container.hidden = YES;
                 container.userInteractionEnabled = NO;
+                container.alpha = 0.0;
             }
+
             // 若 CTA 位于 feed 列表的 cell 内，把整条广告条目一起隐藏
             UIView *ancestor = view;
             while (ancestor != nil) {
@@ -150,10 +178,95 @@ static NSArray<NSString *> *JBAdLinkTokens(void) {
                 }
                 ancestor = ancestor.superview;
             }
-            if (owner != nil) {
+
+            // 广告是独立控制器（present 出来的）就直接关掉整页
+            if (owner != nil && owner.presentingViewController != nil) {
                 [self dismissLandingController:owner];
             }
             return;
+        }
+    }
+}
+
+// 递归扫描视图树，隐藏带广告 CTA 的浮层
++ (void)scanViewTreeForAdCTA:(UIView *)root {
+    if (root == nil || root.hidden) {
+        return;
+    }
+    if ([self isAdCTAView:root]) {
+        [self handlePossibleAdCTAInView:root];
+        return;
+    }
+    for (UIView *subview in root.subviews) {
+        [self scanViewTreeForAdCTA:subview];
+    }
+}
+
+// 判断是否是「沉浸式广告浮层」：
+// 条件 = 整屏铺满 + 内部带「广告 / 直播中」角标文案
++ (BOOL)isImmersiveAdOverlay:(UIView *)root {
+    if (root == nil || root.hidden || root.bounds.size.width < 1 || root.bounds.size.height < 1) {
+        return NO;
+    }
+    UIWindow *window = root.window;
+    if (window == nil) {
+        return NO;
+    }
+    CGRect screen = window.bounds;
+    // 未铺满屏幕的不算
+    if (root.bounds.size.width < screen.size.width * 0.85 ||
+        root.bounds.size.height < screen.size.height * 0.6) {
+        return NO;
+    }
+    // 找角标文案
+    __block BOOL hasBadge = NO;
+    [self enumerateLabelsInView:root usingBlock:^(UILabel *label) {
+        NSString *text = label.text;
+        if (text.length == 0 || text.length > 8) {
+            return;
+        }
+        for (NSString *badge in JBSplashBadgeTexts()) {
+            if ([text containsString:badge]) {
+                hasBadge = YES;
+                return;
+            }
+        }
+    }];
+    return hasBadge;
+}
+
++ (void)enumerateLabelsInView:(UIView *)view usingBlock:(void (^)(UILabel *label))block {
+    if ([view isKindOfClass:[UILabel class]]) {
+        block((UILabel *)view);
+    }
+    for (UIView *subview in view.subviews) {
+        [self enumerateLabelsInView:subview usingBlock:block];
+    }
+}
+
+// 扫描所有窗口，把带广告 CTA 的浮层隐藏掉
++ (void)scanForAdOverlays {
+    if (![JBAdBlockManager enabled]) {
+        return;
+    }
+    for (UIWindow *window in [self allWindows]) {
+        if (window.hidden) {
+            continue;
+        }
+        UIViewController *root = window.rootViewController;
+        if (root == nil) {
+            continue;
+        }
+        [self scanViewTreeForAdCTA:root.view];
+
+        // 沉浸式广告浮层：铺满整屏且带「广告 / 直播中」角标
+        if ([self isImmersiveAdOverlay:root.view]) {
+            if ([JBAdBlockManager verboseLog]) {
+                NSLog(@"[JBTweakTemplate] hide immersive ad overlay: %@",
+                      NSStringFromClass([root.view class]));
+            }
+            root.view.hidden = YES;
+            root.view.userInteractionEnabled = NO;
         }
     }
 }

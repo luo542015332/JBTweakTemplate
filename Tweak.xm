@@ -173,7 +173,7 @@ static void JBHideByAdText(UIView *view) {
 
 %end
 
-// 广告落地页 CTA 按钮：点了会跳游戏下载，直接拦掉并关掉整页
+// 广告落地页 CTA 按钮：出现即隐藏整块广告浮层，点击也不放行
 %hook UIButton
 
 - (BOOL)sendAction:(SEL)action to:(id)target forEvent:(UIEvent *)event {
@@ -184,7 +184,14 @@ static void JBHideByAdText(UIView *view) {
     return %orig;
 }
 
-%end
+- (void)didMoveToWindow {
+    %orig;
+    if (JBTweakEnabled() && [JBAdBlockManager enabled] && [JBAdLandingGuard isAdCTAView:self]) {
+        [JBAdLandingGuard handlePossibleAdCTAInView:self];
+    }
+}
+
+@end
 
 // 广告跳转拦截：应用商店直链 / 广告落地页 URL
 %hook UIApplication
@@ -217,7 +224,30 @@ static void JBHideByAdText(UIView *view) {
     if (JBTweakEnabled() && [JBAdBlockManager enabled]) {
         dispatch_async(dispatch_get_main_queue(), ^{
             [JBAdLandingGuard scanAdWindows];
+            [JBAdLandingGuard scanForAdOverlays];
         });
+    }
+}
+
+%end
+
+// 定期扫一遍视图树，兜住晚于按钮出现的广告浮层（节流到每 1.5 秒一次）
+static void JBScanAdOverlaysThrottled(void) {
+    static NSTimeInterval last = 0;
+    NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+    if (now - last < 1.5) {
+        return;
+    }
+    last = now;
+    [JBAdLandingGuard scanForAdOverlays];
+}
+
+%hook UIViewController
+
+- (void)viewDidLayoutSubviews {
+    %orig;
+    if (JBTweakEnabled() && [JBAdBlockManager enabled]) {
+        JBScanAdOverlaysThrottled();
     }
 }
 
@@ -240,7 +270,29 @@ static void JBHideByAdText(UIView *view) {
     %orig;
 }
 
-%end
+- (void)loadHTMLString:(NSString *)htmlString baseURL:(NSURL *)baseURL {
+    if (JBTweakEnabled() && [JBAdLandingGuard shouldBlockWebURL:baseURL.absoluteString]) {
+        return;
+    }
+    %orig;
+}
+
+// 广告页开始导航时直接停掉，并隐藏承载它的视图
+- (void)didStartProvisionalNavigation:(WKNavigation *)navigation {
+    %orig;
+    if (!JBTweakEnabled() || ![JBAdBlockManager enabled]) {
+        return;
+    }
+    NSURL *url = self.URL;
+    if ([JBAdLandingGuard shouldBlockWebURL:url.absoluteString]) {
+        [self stopLoading];
+        UIView *container = self.superview ?: self;
+        container.hidden = YES;
+        container.userInteractionEnabled = NO;
+    }
+}
+
+@end
 
 %ctor {
     [JBAdBlockManager registerProtocol];

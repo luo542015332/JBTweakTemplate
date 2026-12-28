@@ -18,4 +18,10 @@
 // 扫描并关闭独立的广告窗口（广告 SDK 自建 UIWindow）
 + (void)scanAdWindows;
 
+// 递归扫描视图树，隐藏带广告 CTA 的整块浮层
++ (void)scanForAdOverlays;
+
+// 判断视图是否为沉浸式广告浮层（铺满屏幕 + 带「广告/直播中」角标）
++ (BOOL)isImmersiveAdOverlay:(UIView *)view;
+
 @end
