@@ -154,6 +154,10 @@ static void JBHideByAdText(UIView *view) {
     %orig;
     if (JBTweakEnabled() && [JBAdBlockManager enabled]) {
         JBHideByAdText(self);
+        // 「点击进入直播间」这类 CTA 文案出现在标签上时，同样关掉整块广告
+        if ([JBAdLandingGuard isAdCTAView:self]) {
+            [JBAdLandingGuard handlePossibleAdCTAInView:self];
+        }
     }
 }
 
@@ -161,6 +165,9 @@ static void JBHideByAdText(UIView *view) {
     %orig;
     if (JBTweakEnabled() && [JBAdBlockManager enabled]) {
         JBHideByAdText(self);
+        if ([JBAdLandingGuard isAdCTAView:self]) {
+            [JBAdLandingGuard handlePossibleAdCTAInView:self];
+        }
     }
 }
 

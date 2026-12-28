@@ -6,9 +6,10 @@ static NSArray<NSString *> *JBLandingCTATexts(void) {
     static NSArray<NSString *> *texts = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        texts = @[@"点击进入游戏", @"立即进入", @"点击下载", @"立即下载", @"下载游戏",
-                  @"免费试玩", @"马上玩", @"立即安装", @"点击安装", @"打开游戏",
-                  @"继续游戏", @"点击领取", @"立即领取", @"查看广告", @"去体验"];
+        texts = @[@"点击进入游戏", @"点击进入直播间", @"点击进入", @"立即进入", @"点击下载",
+                  @"立即下载", @"下载游戏", @"免费试玩", @"马上玩", @"立即安装", @"点击安装",
+                  @"打开游戏", @"继续游戏", @"点击领取", @"立即领取", @"查看广告", @"去体验",
+                  @"领取优惠券", @"点击抢购", @"立即抢购", @"去直播间"];
     });
     return texts;
 }
@@ -132,6 +133,23 @@ static NSArray<NSString *> *JBAdLinkTokens(void) {
             }
             view.hidden = YES;
             view.userInteractionEnabled = NO;
+            // 连同容器一起隐藏：落地页整页消失，feed 里的广告卡片整块不见
+            UIView *container = view.superview;
+            if (container != nil) {
+                container.hidden = YES;
+                container.userInteractionEnabled = NO;
+            }
+            // 若 CTA 位于 feed 列表的 cell 内，把整条广告条目一起隐藏
+            UIView *ancestor = view;
+            while (ancestor != nil) {
+                if ([ancestor isKindOfClass:[UITableViewCell class]] ||
+                    [ancestor isKindOfClass:[UICollectionViewCell class]]) {
+                    ancestor.hidden = YES;
+                    ancestor.userInteractionEnabled = NO;
+                    break;
+                }
+                ancestor = ancestor.superview;
+            }
             if (owner != nil) {
                 [self dismissLandingController:owner];
             }
