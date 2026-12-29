@@ -5,9 +5,8 @@ THEOS_PACKAGE_SCHEME ?= roothide
 include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = JBTweakTemplate
-JBTweakTemplate_FILES = Tweak.xm AdBlockManager.m AdSuppressor.m JBAdLandingGuard.m JBLogger.m JBFeedFilter.m
+JBTweakTemplate_FILES = Tweak.xm AdSuppressor.m JBLogger.m
 JBTweakTemplate_CFLAGS = -fobjc-arc
-JBTweakTemplate_FRAMEWORKS = WebKit
 
 include $(THEOS_MAKE_PATH)/tweak.mk
 
