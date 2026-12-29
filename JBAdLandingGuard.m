@@ -1,5 +1,6 @@
 #import "JBAdLandingGuard.h"
 #import "AdBlockManager.h"
+#import "JBLogger.h"
 
 // 广告落地页 CTA 文案（国内 App 通用）
 static NSArray<NSString *> *JBLandingCTATexts(void) {
@@ -10,7 +11,9 @@ static NSArray<NSString *> *JBLandingCTATexts(void) {
                   @"立即下载", @"下载游戏", @"免费试玩", @"马上玩", @"立即安装", @"点击安装",
                   @"打开游戏", @"继续游戏", @"点击领取", @"立即领取", @"查看广告", @"去体验",
                   @"领取优惠券", @"点击抢购", @"立即抢购", @"去直播间", @"去玩一把",
-                  @"立即试玩", @"点击试玩", @"开玩", @"立即开玩"];
+                  @"立即试玩", @"点击试玩", @"开玩", @"立即开玩", @"查看板块",
+                  @"了解详情", @"立即查看", @"去看看", @"点击查看", @"买它",
+                  @"立即咨询", @"进入直播间"];
     });
     return texts;
 }
@@ -244,6 +247,118 @@ static NSArray<NSString *> *JBSplashBadgeTexts(void) {
     }
 }
 
+// 全屏插播广告的倒计时/CTA 文案（如「4s后可继续上滑观看短剧」）
+static NSArray<NSString *> *JBAdInterstitialTexts(void) {
+    static NSArray<NSString *> *texts = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        texts = @[@"后可继续上滑观看短剧", @"后可继续上滑", @"秒后可继续",
+                  @"跳过广告", @"关闭广告", @"广告剩余", @"广告倒计时",
+                  @"查看板块", @"了解详情", @"立即下载"];
+    });
+    return texts;
+}
+
+static void JBCollectViewsWithText(UIView *view, NSArray<NSString *> *tokens,
+                                   BOOL badgeMode, NSMutableArray<UIView *> *result) {
+    if (view == nil || view.hidden || view.alpha <= 0.01) {
+        return;
+    }
+    NSString *text = [JBAdLandingGuard textOfView:view];
+    if (text.length > 0) {
+        BOOL hit = NO;
+        if (badgeMode) {
+            if (text.length <= 6 && [text containsString:@"广告"] &&
+                ![text containsString:@"免广告"] && ![text containsString:@"去广告"] &&
+                ![text containsString:@"无广告"] && ![text containsString:@"看广告"]) {
+                hit = YES;
+            }
+        } else {
+            for (NSString *token in tokens) {
+                if ([text containsString:token]) {
+                    hit = YES;
+                    break;
+                }
+            }
+        }
+        if (hit) {
+            [result addObject:view];
+        }
+    }
+    for (UIView *sub in view.subviews) {
+        JBCollectViewsWithText(sub, tokens, badgeMode, result);
+    }
+}
+
+// 找到直接挂在 rootView 下的那一层，避免误隐藏整个播放页
+static UIView *JBTopLayerUnderRoot(UIView *view, UIView *rootView) {
+    UIView *current = view;
+    while (current.superview != nil && current.superview != rootView) {
+        current = current.superview;
+    }
+    return current;
+}
+
++ (void)triggerSkipButtonInView:(UIView *)view {
+    if ([view isKindOfClass:[UIButton class]]) {
+        UIButton *button = (UIButton *)view;
+        NSString *title = button.currentTitle ?: button.titleLabel.text;
+        if ([title containsString:@"跳过"] || [title containsString:@"关闭"]) {
+            [button sendActionsForControlEvents:UIControlEventTouchUpInside];
+            return;
+        }
+    }
+    for (UIView *sub in view.subviews) {
+        [self triggerSkipButtonInView:sub];
+    }
+}
+
+// 全屏插播广告：角标「广告」+ 倒计时「Ns后可继续上滑观看短剧」/ CTA
++ (void)scanForInterstitialAd {
+    if (![JBAdBlockManager enabled]) {
+        return;
+    }
+    for (UIWindow *window in [self allWindows]) {
+        if (window.hidden) {
+            continue;
+        }
+        // 遍历 window 下所有顶层 view，覆盖 present 出来的广告控制器（不在 rootViewController.view 树内）
+        for (UIView *topView in window.subviews) {
+            if (topView.hidden) {
+                continue;
+            }
+            NSMutableArray<UIView *> *badges = [NSMutableArray array];
+            NSMutableArray<UIView *> *hints = [NSMutableArray array];
+            JBCollectViewsWithText(topView, nil, YES, badges);
+            JBCollectViewsWithText(topView, JBAdInterstitialTexts(), NO, hints);
+            if (badges.count == 0 && hints.count == 0) {
+                continue;
+            }
+            NSMutableSet<UIView *> *layers = [NSMutableSet set];
+            for (UIView *v in badges) {
+                [layers addObject:JBTopLayerUnderRoot(v, topView)];
+            }
+            for (UIView *v in hints) {
+                [layers addObject:JBTopLayerUnderRoot(v, topView)];
+            }
+            for (UIView *layer in layers) {
+                if (layer == nil || layer == topView) {
+                    continue;
+                }
+                [self triggerSkipButtonInView:layer];
+                layer.hidden = YES;
+                layer.alpha = 0.0;
+                layer.userInteractionEnabled = NO;
+                UIViewController *owner = [self ownerControllerForView:layer];
+                [JBLogger log:@"interstitial ad hidden: layer=%@ owner=%@ badges=%lu hints=%lu",
+                 NSStringFromClass([layer class]),
+                 owner ? NSStringFromClass([owner class]) : @"?",
+                 (unsigned long)badges.count, (unsigned long)hints.count];
+            }
+        }
+    }
+}
+
 // 扫描所有窗口，把带广告 CTA 的浮层隐藏掉
 + (void)scanForAdOverlays {
     if (![JBAdBlockManager enabled]) {
@@ -253,22 +368,11 @@ static NSArray<NSString *> *JBSplashBadgeTexts(void) {
         if (window.hidden) {
             continue;
         }
-        UIViewController *root = window.rootViewController;
-        if (root == nil) {
-            continue;
-        }
-        [self scanViewTreeForAdCTA:root.view];
-
-        // 沉浸式广告浮层：铺满整屏且带「广告 / 直播中」角标
-        if ([self isImmersiveAdOverlay:root.view]) {
-            if ([JBAdBlockManager verboseLog]) {
-                NSLog(@"[JBTweakTemplate] hide immersive ad overlay: %@",
-                      NSStringFromClass([root.view class]));
-            }
-            root.view.hidden = YES;
-            root.view.userInteractionEnabled = NO;
+        for (UIView *topView in window.subviews) {
+            [self scanViewTreeForAdCTA:topView];
         }
     }
+    [self scanForInterstitialAd];
 }
 
 + (BOOL)shouldBlockOpenURL:(NSString *)url {

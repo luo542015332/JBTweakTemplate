@@ -69,8 +69,8 @@ static void JBApplyHide(UIView *view) {
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
     BOOL result = %orig;
     if (JBTweakEnabled()) {
-        NSLog(@"[JBTweakTemplate] injected into %@, adBlock=%d",
-              [[NSBundle mainBundle] bundleIdentifier], [JBAdBlockManager enabled]);
+        [JBLogger log:@"injected into %@, adBlock=%d",
+         [[NSBundle mainBundle] bundleIdentifier] ?: @"?", [JBAdBlockManager enabled]];
     }
     return result;
 }
@@ -233,11 +233,11 @@ static void JBHideByAdText(UIView *view) {
 
 %end
 
-// 定期扫一遍视图树，兜住晚于按钮出现的广告浮层（节流到每 1.5 秒一次）
+// 定期扫一遍视图树，兜住晚于按钮出现的广告浮层（节流到每 0.6 秒一次）
 static void JBScanAdOverlaysThrottled(void) {
     static NSTimeInterval last = 0;
     NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
-    if (now - last < 1.5) {
+    if (now - last < 0.6) {
         return;
     }
     last = now;

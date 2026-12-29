@@ -174,6 +174,10 @@ static BOOL JBMarkHooked(Class cls, SEL selector) {
     }
 }
 
+@interface JBAdSuppressor ()
++ (void)dumpAdRelatedClasses;
+@end
+
 @implementation JBAdSuppressor
 
 + (void)hookDataMethodsOfClass:(Class)cls {
@@ -289,6 +293,83 @@ static BOOL JBMarkHooked(Class cls, SEL selector) {
     free(classes);
     [JBLogger log:@"runtime scan: %lu app classes, %lu methods hooked",
      (unsigned long)scanned, (unsigned long)JBHookedSet().count];
+    [self dumpAdRelatedClasses];
+}
+
+// 把 App 自有类里与广告/VIP 相关的类名与方法名写入日志，供后续精确 hook
++ (void)dumpAdRelatedClasses {
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        int count = objc_getClassList(NULL, 0);
+        if (count <= 0) {
+            return;
+        }
+        Class *classes = (Class *)malloc(sizeof(Class) * (size_t)count);
+        if (classes == NULL) {
+            return;
+        }
+        count = objc_getClassList(classes, count);
+        NSMutableArray<NSString *> *lines = [NSMutableArray array];
+        NSArray<NSString *> *methodTokens = @[@"ad", @"vip", @"noad", @"privilege",
+                                              @"promote", @"reward", @"interstitial",
+                                              @"splash", @"free"];
+        for (int i = 0; i < count && lines.count < 120; i++) {
+            Class cls = classes[i];
+            if (!JBIsAppOwnClass(cls)) {
+                continue;
+            }
+            NSString *className = NSStringFromClass(cls);
+            NSString *lowerClass = className.lowercaseString;
+            BOOL classHit = ([lowerClass containsString:@"ad"] ||
+                             [lowerClass containsString:@"vip"] ||
+                             [lowerClass containsString:@"privilege"] ||
+                             [lowerClass containsString:@"promote"] ||
+                             [lowerClass containsString:@"reward"] ||
+                             [lowerClass containsString:@"interstitial"] ||
+                             [lowerClass containsString:@"splash"]);
+            unsigned int mcount = 0;
+            Method *methods = class_copyMethodList(cls, &mcount);
+            NSMutableArray<NSString *> *hits = [NSMutableArray array];
+            for (unsigned int j = 0; j < mcount; j++) {
+                NSString *mname = NSStringFromSelector(method_getName(methods[j]));
+                NSString *lowerMethod = mname.lowercaseString;
+                // 过滤 read/load/download 等含 "ad" 子串的普通方法，保留 loadAd 等真广告方法
+                BOOL noise = NO;
+                for (NSString *bad in @[@"download", @"header", @"thread",
+                                        @"pad", @"badge", @"shared", @"add"]) {
+                    if ([lowerMethod containsString:bad]) {
+                        noise = YES;
+                        break;
+                    }
+                }
+                if (!noise && ([lowerMethod hasPrefix:@"read"] || [lowerMethod hasPrefix:@"load"])) {
+                    if (![lowerMethod containsString:@"ad"] && ![lowerMethod containsString:@"vip"]) {
+                        noise = YES;
+                    }
+                }
+                if (noise) {
+                    continue;
+                }
+                for (NSString *token in methodTokens) {
+                    if ([lowerMethod containsString:token]) {
+                        [hits addObject:mname];
+                        break;
+                    }
+                }
+                if (hits.count >= 24) {
+                    break;
+                }
+            }
+            free(methods);
+            if ((classHit || hits.count > 0) && hits.count > 0) {
+                [lines addObject:[NSString stringWithFormat:@"%@ : %@",
+                                  className, [hits componentsJoinedByString:@", "]]];
+            }
+        }
+        free(classes);
+        [JBLogger log:@"=== AD/VIP CLASS DUMP (%lu) ===\n%@",
+         (unsigned long)lines.count, [lines componentsJoinedByString:@"\n"]];
+    });
 }
 
 + (void)install {
