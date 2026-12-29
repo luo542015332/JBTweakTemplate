@@ -297,9 +297,14 @@ static BOOL JBMarkHooked(Class cls, SEL selector) {
 }
 
 // 把 App 自有类里与广告/VIP 相关的类名与方法名写入日志，供后续精确 hook
+// 每次 scanRuntime 增量 dump，覆盖启动后懒加载的广告类
 + (void)dumpAdRelatedClasses {
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
+    static NSMutableSet<NSString *> *dumped = nil;
+    static dispatch_once_t initToken;
+    dispatch_once(&initToken, ^{
+        dumped = [NSMutableSet set];
+    });
+    {
         int count = objc_getClassList(NULL, 0);
         if (count <= 0) {
             return;
@@ -313,7 +318,7 @@ static BOOL JBMarkHooked(Class cls, SEL selector) {
         NSArray<NSString *> *methodTokens = @[@"ad", @"vip", @"noad", @"privilege",
                                               @"promote", @"reward", @"interstitial",
                                               @"splash", @"free"];
-        for (int i = 0; i < count && lines.count < 120; i++) {
+        for (int i = 0; i < count && lines.count < 200; i++) {
             Class cls = classes[i];
             if (!JBIsAppOwnClass(cls)) {
                 continue;
@@ -361,15 +366,19 @@ static BOOL JBMarkHooked(Class cls, SEL selector) {
                 }
             }
             free(methods);
-            if ((classHit || hits.count > 0) && hits.count > 0) {
+            if ((classHit || hits.count > 0) && hits.count > 0 &&
+                ![dumped containsObject:className]) {
+                [dumped addObject:className];
                 [lines addObject:[NSString stringWithFormat:@"%@ : %@",
                                   className, [hits componentsJoinedByString:@", "]]];
             }
         }
         free(classes);
-        [JBLogger log:@"=== AD/VIP CLASS DUMP (%lu) ===\n%@",
-         (unsigned long)lines.count, [lines componentsJoinedByString:@"\n"]];
-    });
+        if (lines.count > 0) {
+            [JBLogger log:@"=== AD/VIP CLASS DUMP (+%lu) ===\n%@",
+             (unsigned long)lines.count, [lines componentsJoinedByString:@"\n"]];
+        }
+    }
 }
 
 + (void)install {
@@ -386,7 +395,7 @@ static BOOL JBMarkHooked(Class cls, SEL selector) {
             return;
         }
         // 多次扫描：覆盖启动后动态注册的 ObjC / Swift 桥接类
-        NSArray<NSNumber *> *delays = @[@0.3, @2.0, @6.0, @12.0];
+        NSArray<NSNumber *> *delays = @[@0.3, @2.0, @6.0, @12.0, @20.0];
         for (NSNumber *delay in delays) {
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
                                          (int64_t)(delay.doubleValue * NSEC_PER_SEC)),

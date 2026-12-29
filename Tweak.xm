@@ -163,6 +163,16 @@ static void JBHideByAdText(UIView *view) {
     }
 }
 
+- (void)setAttributedText:(NSAttributedString *)attributedText {
+    %orig;
+    if (JBTweakEnabled() && [JBAdBlockManager enabled]) {
+        JBHideByAdText(self);
+        if ([JBAdLandingGuard isAdCTAView:self]) {
+            [JBAdLandingGuard handlePossibleAdCTAInView:self];
+        }
+    }
+}
+
 - (void)didMoveToWindow {
     %orig;
     if (JBTweakEnabled() && [JBAdBlockManager enabled]) {
@@ -184,6 +194,13 @@ static void JBHideByAdText(UIView *view) {
         return YES;
     }
     return %orig;
+}
+
+- (void)setAttributedTitle:(NSAttributedString *)title forState:(UIControlState)state {
+    %orig;
+    if (JBTweakEnabled() && [JBAdBlockManager enabled] && [JBAdLandingGuard isAdCTAView:self]) {
+        [JBAdLandingGuard handlePossibleAdCTAInView:self];
+    }
 }
 
 - (void)didMoveToWindow {
@@ -322,6 +339,6 @@ static void JBScanAdOverlaysThrottled(void) {
 %ctor {
     [JBAdBlockManager registerProtocol];
     [JBAdSuppressor install];
-    [JBLogger log:@"ctor enabled=%d bundle=%@ logPath=%@", JBTweakEnabled(),
-     [[NSBundle mainBundle] bundleIdentifier] ?: @"?", [JBLogger logFilePath]];
+    [JBLogger log:@"=== INJECTED === enabled=%d bundle=%@ logPath=%@",
+     JBTweakEnabled(), [[NSBundle mainBundle] bundleIdentifier] ?: @"?", [JBLogger logFilePath]];
 }

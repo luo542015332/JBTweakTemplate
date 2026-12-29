@@ -1,34 +1,34 @@
 #import "JBLogger.h"
+#include <stdio.h>
+#include <sys/stat.h>
 
 static NSString * const kJBLogName = @"JBTweakTemplate.log";
 static const unsigned long long kJBLogMaxSize = 512 * 1024;
 
+// 同时写多个全局可见路径，确保 Filza 一定能找到
+static NSArray<NSString *> *JBLogPaths(void) {
+    static NSArray<NSString *> *paths = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        NSString *sandboxDocs = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents"];
+        NSMutableArray<NSString *> *candidates = [NSMutableArray arrayWithObjects:
+            @"/var/mobile/Documents/JBTweakTemplate.log",
+            @"/var/mobile/Media/JBTweakTemplate.log",
+            @"/tmp/JBTweakTemplate.log",
+            nil];
+        NSString *sandboxLog = [sandboxDocs stringByAppendingPathComponent:kJBLogName];
+        if (![candidates containsObject:sandboxLog]) {
+            [candidates addObject:sandboxLog];
+        }
+        paths = [candidates copy];
+    });
+    return paths;
+}
+
 @implementation JBLogger
 
 + (NSString *)logFilePath {
-    static NSString *path = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        NSFileManager *fm = [NSFileManager defaultManager];
-        // 优先 App 沙箱 Documents：沙箱进程必定可写，Filza 以 root 可读取
-        NSString *sandboxDocs = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents"];
-        NSString *globalDocs = @"/var/mobile/Documents";
-        NSArray<NSString *> *candidates = @[sandboxDocs, globalDocs, NSTemporaryDirectory()];
-        for (NSString *dir in candidates) {
-            if (dir.length == 0) {
-                continue;
-            }
-            [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
-            if ([fm isWritableFileAtPath:dir]) {
-                path = [dir stringByAppendingPathComponent:kJBLogName];
-                break;
-            }
-        }
-        if (path == nil) {
-            path = [NSTemporaryDirectory() stringByAppendingPathComponent:kJBLogName];
-        }
-    });
-    return path;
+    return @"/var/mobile/Documents/JBTweakTemplate.log";
 }
 
 + (void)log:(NSString *)format, ... {
@@ -41,31 +41,25 @@ static const unsigned long long kJBLogMaxSize = 512 * 1024;
 
     NSString *line = [NSString stringWithFormat:@"%@ [%@] %@\n",
                       [NSDate date], [[NSBundle mainBundle] bundleIdentifier] ?: @"?", message];
-
-    NSString *path = [self logFilePath];
-    NSFileManager *fm = [NSFileManager defaultManager];
-
-    // 超过上限就清空重写，避免日志无限增长
-    NSDictionary *attrs = [fm attributesOfItemAtPath:path error:nil];
-    unsigned long long size = [attrs fileSize];
-    if (size > kJBLogMaxSize) {
-        [fm removeItemAtPath:path error:nil];
-    }
-
-    NSFileHandle *handle = [NSFileHandle fileHandleForWritingAtPath:path];
-    if (handle == nil) {
-        [[NSFileManager defaultManager] createFileAtPath:path contents:nil attributes:nil];
-        handle = [NSFileHandle fileHandleForWritingAtPath:path];
-    }
-    if (handle == nil) {
+    NSData *data = [line dataUsingEncoding:NSUTF8StringEncoding];
+    if (data == nil) {
         return;
     }
-    @try {
-        [handle seekToEndOfFile];
-        [handle writeData:[line dataUsingEncoding:NSUTF8StringEncoding]];
-    } @catch (NSException *exception) {
+
+    for (NSString *path in JBLogPaths()) {
+        const char *cpath = [path fileSystemRepresentation];
+        struct stat st;
+        if (stat(cpath, &st) == 0 && (unsigned long long)st.st_size > kJBLogMaxSize) {
+            remove(cpath);
+        }
+        FILE *fp = fopen(cpath, "a");
+        if (fp == NULL) {
+            continue;
+        }
+        fwrite(data.bytes, 1, data.length, fp);
+        fflush(fp);
+        fclose(fp);
     }
-    [handle closeFile];
 }
 
 @end

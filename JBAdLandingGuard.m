@@ -100,19 +100,28 @@ static NSArray<NSString *> *JBSplashBadgeTexts(void) {
     [controller dismissViewControllerAnimated:NO completion:nil];
 }
 
-// 提取控件文案
+// 提取控件文案（含富文本与无障碍标签，覆盖自绘/SDK 广告按钮）
 + (NSString *)textOfView:(UIView *)view {
+    NSString *text = nil;
     if ([view isKindOfClass:[UIButton class]]) {
         UIButton *button = (UIButton *)view;
-        return button.currentTitle ?: button.titleLabel.text;
+        text = button.currentTitle ?: button.titleLabel.text;
+        if (text.length == 0) {
+            text = button.currentAttributedTitle.string;
+        }
     }
-    if ([view isKindOfClass:[UILabel class]]) {
-        return ((UILabel *)view).text;
+    if (text.length == 0 && [view isKindOfClass:[UILabel class]]) {
+        UILabel *label = (UILabel *)view;
+        text = label.text ?: label.attributedText.string;
     }
-    if ([view isKindOfClass:[UITextView class]]) {
-        return ((UITextView *)view).text;
+    if (text.length == 0 && [view isKindOfClass:[UITextView class]]) {
+        UITextView *tv = (UITextView *)view;
+        text = tv.text ?: tv.attributedText.string;
     }
-    return nil;
+    if (text.length == 0) {
+        text = view.accessibilityLabel;
+    }
+    return text;
 }
 
 + (BOOL)isAdCTAView:(UIView *)view {
@@ -254,7 +263,10 @@ static NSArray<NSString *> *JBAdInterstitialTexts(void) {
     dispatch_once(&onceToken, ^{
         texts = @[@"后可继续上滑观看短剧", @"后可继续上滑", @"秒后可继续",
                   @"跳过广告", @"关闭广告", @"广告剩余", @"广告倒计时",
-                  @"查看板块", @"了解详情", @"立即下载"];
+                  @"查看板块", @"了解详情", @"立即下载",
+                  // 互动游戏广告 / 游戏落地页（如「点击进入游戏」整屏试玩）
+                  @"点击进入游戏", @"趣味玩法", @"快速撸钱", @"主线剧情",
+                  @"剧情回顾", @"多倍收益", @"连点器", @"自动点击", @"前往城市"];
     });
     return texts;
 }
@@ -342,14 +354,23 @@ static UIView *JBTopLayerUnderRoot(UIView *view, UIView *rootView) {
                 [layers addObject:JBTopLayerUnderRoot(v, topView)];
             }
             for (UIView *layer in layers) {
-                if (layer == nil || layer == topView) {
+                if (layer == nil) {
                     continue;
+                }
+                UIViewController *owner = [self ownerControllerForView:layer];
+                if (layer == topView) {
+                    // 只有独立 present 出来的广告/落地页控制器才隐藏整个根视图，避免误伤主播放页
+                    BOOL independent = (owner != nil && owner.presentingViewController != nil) ||
+                                       JBClassNameMatches(NSStringFromClass([owner class]), JBLandingClassTokens());
+                    if (!independent) {
+                        continue;
+                    }
+                    [self dismissLandingController:owner];
                 }
                 [self triggerSkipButtonInView:layer];
                 layer.hidden = YES;
                 layer.alpha = 0.0;
                 layer.userInteractionEnabled = NO;
-                UIViewController *owner = [self ownerControllerForView:layer];
                 [JBLogger log:@"interstitial ad hidden: layer=%@ owner=%@ badges=%lu hints=%lu",
                  NSStringFromClass([layer class]),
                  owner ? NSStringFromClass([owner class]) : @"?",
