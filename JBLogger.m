@@ -9,15 +9,22 @@ static const unsigned long long kJBLogMaxSize = 512 * 1024;
     static NSString *path = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        NSString *documents = @"/var/mobile/Documents";
         NSFileManager *fm = [NSFileManager defaultManager];
-        BOOL writable = NO;
-        if ([fm fileExistsAtPath:documents]) {
-            writable = [fm isWritableFileAtPath:documents];
+        // 优先 App 沙箱 Documents：沙箱进程必定可写，Filza 以 root 可读取
+        NSString *sandboxDocs = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents"];
+        NSString *globalDocs = @"/var/mobile/Documents";
+        NSArray<NSString *> *candidates = @[sandboxDocs, globalDocs, NSTemporaryDirectory()];
+        for (NSString *dir in candidates) {
+            if (dir.length == 0) {
+                continue;
+            }
+            [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+            if ([fm isWritableFileAtPath:dir]) {
+                path = [dir stringByAppendingPathComponent:kJBLogName];
+                break;
+            }
         }
-        if (writable) {
-            path = [documents stringByAppendingPathComponent:kJBLogName];
-        } else {
+        if (path == nil) {
             path = [NSTemporaryDirectory() stringByAppendingPathComponent:kJBLogName];
         }
     });

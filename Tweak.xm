@@ -322,6 +322,6 @@ static void JBScanAdOverlaysThrottled(void) {
 %ctor {
     [JBAdBlockManager registerProtocol];
     [JBAdSuppressor install];
-    [JBLogger log:@"ctor enabled=%d bundle=%@", JBTweakEnabled(),
-     [[NSBundle mainBundle] bundleIdentifier] ?: @"?"];
+    [JBLogger log:@"ctor enabled=%d bundle=%@ logPath=%@", JBTweakEnabled(),
+     [[NSBundle mainBundle] bundleIdentifier] ?: @"?", [JBLogger logFilePath]];
 }
