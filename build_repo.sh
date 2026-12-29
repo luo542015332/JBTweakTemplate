@@ -17,9 +17,13 @@ cd repo
 # roothide 包：Irisin 的 roothide 布局使用 iphoneos-arm64e，
 # 同时给所有 dylib / preference bundle 补 CS_ADHOC 签名标志（vphone 环境要求）。
 ARCH="iphoneos-arm64e"
-LDID="${THEOS}/bin/ldid"
-if [ ! -x "$LDID" ]; then
-    LDID="$(command -v ldid || true)"
+LDID="$(command -v ldid || true)"
+if [ -z "$LDID" ] && [ -x "${THEOS}/bin/ldid" ]; then
+    LDID="${THEOS}/bin/ldid"
+fi
+echo "LDID=${LDID:-NONE}"
+if [ -n "$LDID" ]; then
+    "$LDID" -h "$tmp/pkg/Library/MobileSubstrate/DynamicLibraries/JBTweakTemplate.dylib" 2>&1 | head -5 || true
 fi
 
 for deb in *.deb; do
@@ -41,7 +45,9 @@ for deb in *.deb; do
 
     if [ -n "$LDID" ]; then
         while IFS= read -r -d '' macho; do
-            "$LDID" -Cadhoc -S "$macho" || echo "ldid skip: $macho"
+            "$LDID" -S -Cadhoc "$macho" || echo "ldid skip: $macho"
+            echo "signed: $macho"
+            "$LDID" -h "$macho" 2>&1 | head -3 || true
         done < <(find "$tmp/pkg" -type f \( -name '*.dylib' -o -path '*/PreferenceBundles/*' -type f \) -print0 2>/dev/null || true)
     fi
 
