@@ -6,7 +6,8 @@ static NSString * const kJBPrefsDomain = @"com.local.jbtweaktemplate";
 static BOOL JBFilterEnabled(void) {
     CFTypeRef value = CFPreferencesCopyAppValue(CFSTR("FeedFilterEnabled"),
                                                 (__bridge CFStringRef)kJBPrefsDomain);
-    BOOL enabled = (value != NULL) ? CFBooleanGetValue((CFBooleanRef)value) : YES;
+    BOOL enabled = (value != NULL && CFGetTypeID(value) == CFBooleanGetTypeID())
+        ? CFBooleanGetValue((CFBooleanRef)value) : YES;
     if (value != NULL) {
         CFRelease(value);
     }
@@ -164,7 +165,7 @@ static BOOL JBStringValueMatchesType(id value) {
     return [JBAdTypeValues() containsObject:s];
 }
 
-static BOOL JBHasJumpKey:(NSDictionary *)dict {
+static BOOL JBHasJumpKey(NSDictionary *dict) {
     for (NSString *key in dict) {
         if ([JBJumpKeys() containsObject:JBNormalizeKey(key)]) {
             return YES;
@@ -185,6 +186,10 @@ static void JBReportFiltered(NSUInteger count) {
          (unsigned long)count, (unsigned long)total];
     }
 }
+
+@interface JBFeedFilter ()
++ (id)cleanObject:(id)object depth:(NSUInteger)depth budget:(NSUInteger)budget removed:(NSUInteger *)removed;
+@end
 
 @implementation JBFeedFilter
 
