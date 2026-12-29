@@ -3,6 +3,8 @@
 #import "AdBlockManager.h"
 #import "AdSuppressor.h"
 #import "JBAdLandingGuard.h"
+#import "JBFeedFilter.h"
+#import "JBLogger.h"
 
 static BOOL JBTweakEnabled(void) {
     CFBooleanRef value = (CFBooleanRef)CFPreferencesCopyAppValue(
@@ -294,8 +296,32 @@ static void JBScanAdOverlaysThrottled(void) {
 
 %end
 
+// ---------------------------------------------------------------------------
+// 数据流去广告（对齐安卓：广告在 feed 数据内，从解析结果里直接剔除广告 item）
+// ---------------------------------------------------------------------------
+%hook NSJSONSerialization
+
++ (id)JSONObjectWithData:(NSData *)data options:(NSJSONReadingOptions)opt error:(NSError **)error {
+    id result = %orig;
+    if (JBTweakEnabled() && [JBAdBlockManager enabled] && [JBFeedFilter enabled]) {
+        return [JBFeedFilter cleanJSONObject:result];
+    }
+    return result;
+}
+
++ (id)JSONObjectWithStream:(NSInputStream *)stream options:(NSJSONReadingOptions)opt error:(NSError **)error {
+    id result = %orig;
+    if (JBTweakEnabled() && [JBAdBlockManager enabled] && [JBFeedFilter enabled]) {
+        return [JBFeedFilter cleanJSONObject:result];
+    }
+    return result;
+}
+
+%end
+
 %ctor {
     [JBAdBlockManager registerProtocol];
     [JBAdSuppressor install];
-    NSLog(@"[JBTweakTemplate] ctor enabled=%d", JBTweakEnabled());
+    [JBLogger log:@"ctor enabled=%d bundle=%@", JBTweakEnabled(),
+     [[NSBundle mainBundle] bundleIdentifier] ?: @"?"];
 }

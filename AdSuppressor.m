@@ -1,28 +1,52 @@
 #import "AdSuppressor.h"
+#import "JBLogger.h"
 #import <objc/runtime.h>
 #import <objc/message.h>
 #import <dlfcn.h>
 
 // ---------------------------------------------------------------------------
-// 名称匹配表
+// 对齐 Android 端 MainHook 的原理：
+// 安卓是 hook NsComicAdDependImpl / PrivilegeManager / NsUserInfoDependImpl，
+// 让 App 认为自己拥有 hasNoAdFollAllScene / hasNoAdForShortSeries 等全场景免广告权益，
+// App 于是从数据源头就不下发、不插入广告 item。
+// iOS 端类名不同，因此扫描 App 自有类，按方法名与返回类型匹配同等语义的判定方法。
 // ---------------------------------------------------------------------------
 
-// 广告判定类方法：返回 BOOL，命中后强制 NO（App 认为"这里没有广告"）
-static NSArray<NSString *> *JBAdDecisionTokens(void) {
+// 免广告 / VIP 权益判定：BOOL 返回 YES
+static NSArray<NSString *> *JBVipEntitlementTokens(void) {
     static NSArray<NSString *> *tokens = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        tokens = @[@"isad", @"hasad", @"isnoad", @"hasnoad", @"isadfree", @"isadless",
-                   @"containsad", @"isadvert", @"isads", @"hasadvert",
-                   @"shouldshowad", @"needshowad", @"canshowad", @"showad",
-                   @"isadvideo", @"isadplay", @"isadepisode", @"isaditem",
-                   @"isadvertisement", @"isadtag", @"hasadtag", @"adflag",
-                   @"isadslot", @"isadcard", @"isadmob", @"isadnative"];
+        tokens = @[@"noad", @"adfree", @"withoutad", @"removead", @"disablead",
+                   @"closead", @"hidead", @"skipad", @"hasnoad", @"isnoad",
+                   @"noadfollallscene", @"noadforshortseries", @"hasnoadfollallscene",
+                   @"hasnoadforshortseries", @"freead", @"nofeedad", @"novideoad",
+                   @"isvip", @"isanyvip", @"isvipuser", @"hasvip", @"vipuser",
+                   @"issvip", @"issupervip", @"hasprivilege", @"isprivilege",
+                   @"canreadshortstory", @"hasvipshortseriesprivilege", @"unlockadfree"];
     });
     return tokens;
 }
 
-// 广告数据类方法：返回对象，命中后强制 nil（App 拿不到广告素材/地址）
+// 广告存在 / 展示判定：BOOL 返回 NO
+static NSArray<NSString *> *JBAdDecisionTokens(void) {
+    static NSArray<NSString *> *tokens = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        tokens = @[@"isad", @"hasad", @"isads", @"hasadvert", @"containsad",
+                   @"isadvideo", @"isadplay", @"isadepisode", @"isaditem",
+                   @"isadvertisement", @"isadtag", @"hasadtag", @"adflag",
+                   @"isadslot", @"isadcard", @"isadmob", @"isadnative",
+                   @"shouldshowad", @"needshowad", @"canshowad", @"isshowad",
+                   @"shouldinsertad", @"needinsertad", @"shouldrequestad",
+                   @"needrequestad", @"shouldloadad", @"needloadad",
+                   @"advisible", @"showad", @"insertad", @"requestad", @"loadad",
+                   @"iscommercial", @"hasadvertisement"];
+    });
+    return tokens;
+}
+
+// 广告数据：返回对象，命中后强制 nil
 static NSArray<NSString *> *JBAdDataTokens(void) {
     static NSArray<NSString *> *tokens = nil;
     static dispatch_once_t onceToken;
@@ -32,31 +56,36 @@ static NSArray<NSString *> *JBAdDataTokens(void) {
                    @"advideourl", @"adplayurl", @"advideoid", @"adcreativeid", @"adid",
                    @"adtitle", @"adsubtitle", @"addesc", @"adtext", @"adbody",
                    @"adicon", @"adlogo", @"adtype", @"adtag", @"adstyle", @"adreport",
-                   @"adtarget", @"adlandingpage", @"adgameurl", @"adpackage"];
+                   @"adtarget", @"adlandingpage", @"adgameurl", @"adpackage",
+                   @"adinfo", @"addata", @"adresponse", @"adconfig", @"admaterialmodel",
+                   @"adlistmodel", @"admodel", @"aditemmodel"];
     });
     return tokens;
 }
 
-// 广告列表类方法：返回集合，命中后强制空数组（App 拿不到广告列表）
+// 广告列表：返回集合，命中后强制空数组
 static NSArray<NSString *> *JBAdListTokens(void) {
     static NSArray<NSString *> *tokens = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        tokens = @[@"adlist", @"aditems", @"adfeed", @"adcontents", @"adcells",
-                   @"getads", @"fetchads", @"requestads", @"loadads", @"queryads",
-                   @"admaterials", @"adcards", @"adslots"];
+        tokens = @[@"adlist", @"aditems", @"adfeed", @"adfeeds", @"adcontents",
+                   @"adcells", @"getads", @"fetchads", @"requestads", @"loadads",
+                   @"queryads", @"admaterials", @"adcards", @"adslots",
+                   @"recommendads", @"splashads", @"rewardads", @"feedads",
+                   @"advertlist", @"admodules"];
     });
     return tokens;
 }
 
-// 广告播放控制类名片段：这些类里的播放/展示入口直接置空
+// 广告播放/容器类名片段：这些类里的无参 void 展示入口直接置空
 static NSArray<NSString *> *JBAdPlayerClassTokens(void) {
     static NSArray<NSString *> *tokens = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         tokens = @[@"adplayer", @"adplay", @"advideoplayer", @"adsplashplayer",
                    @"admedia", @"admanager", @"adcontroller", @"adcontainer",
-                   @"admob", @"adslot", @"adview", @"adcard", @"adsdk"];
+                   @"admob", @"adslot", @"adview", @"adcard", @"adsdk",
+                   @"adloader", @"adservice", @"adrender", @"adfeed"];
     });
     return tokens;
 }
@@ -70,12 +99,25 @@ static BOOL JBNameContainsToken(NSString *lower, NSArray<NSString *> *tokens) {
     return NO;
 }
 
+static NSMutableSet<NSString *> *JBHookedSet(void) {
+    static NSMutableSet *set = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        set = [NSMutableSet set];
+    });
+    return set;
+}
+
 // ---------------------------------------------------------------------------
 // 替换实现
 // ---------------------------------------------------------------------------
 
 static id JBReturnNil(id self, SEL _cmd) {
     return nil;
+}
+
+static BOOL JBReturnTrue(id self, SEL _cmd) {
+    return YES;
 }
 
 static BOOL JBReturnFalse(id self, SEL _cmd) {
@@ -93,23 +135,13 @@ static void JBReturnVoid(id self, SEL _cmd) {
 // 扫描
 // ---------------------------------------------------------------------------
 
-// App 主二进制所在路径前缀，用来区分"App 自己的类"与系统/第三方 SDK 类
-static NSString *JBMainImagePrefix(void) {
-    static NSString *prefix = nil;
+static NSString *JBMainBundlePath(void) {
+    static NSString *path = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        NSString *executable = [[NSBundle mainBundle] executablePath];
-        NSString *bundle = [[NSBundle mainBundle] bundlePath];
-        NSMutableArray<NSString *> *parts = [NSMutableArray array];
-        if (executable.length > 0) {
-            [parts addObject:executable];
-        }
-        if (bundle.length > 0) {
-            [parts addObject:bundle];
-        }
-        prefix = parts.firstObject ?: @"";
+        path = [[NSBundle mainBundle] bundlePath] ?: @"";
     });
-    return prefix;
+    return path;
 }
 
 static BOOL JBIsAppOwnClass(Class cls) {
@@ -118,22 +150,34 @@ static BOOL JBIsAppOwnClass(Class cls) {
         return NO;
     }
     NSString *imageName = [NSString stringWithUTF8String:image];
-    NSString *prefix = JBMainImagePrefix();
-    if (prefix.length == 0) {
-        return NO;
-    }
-    if ([imageName hasPrefix:prefix]) {
+    NSString *bundle = JBMainBundlePath();
+    if (bundle.length > 0 && [imageName hasPrefix:bundle]) {
         return YES;
     }
-    if ([imageName containsString:[[NSBundle mainBundle] bundleIdentifier]]) {
+    NSString *bid = [[NSBundle mainBundle] bundleIdentifier];
+    if (bid.length > 0 && [imageName containsString:bid]) {
         return YES;
     }
     return NO;
 }
 
+static BOOL JBMarkHooked(Class cls, SEL selector) {
+    NSString *key = [NSString stringWithFormat:@"%@:%@",
+                     NSStringFromClass(cls), NSStringFromSelector(selector)];
+    NSMutableSet *set = JBHookedSet();
+    @synchronized (set) {
+        if ([set containsObject:key]) {
+            return NO;
+        }
+        [set addObject:key];
+        return YES;
+    }
+}
+
 @implementation JBAdSuppressor
 
 + (void)hookDataMethodsOfClass:(Class)cls {
+    NSString *className = NSStringFromClass(cls);
     unsigned int count = 0;
     Method *methods = class_copyMethodList(cls, &count);
     if (methods == NULL) {
@@ -146,23 +190,40 @@ static BOOL JBIsAppOwnClass(Class cls) {
             continue;
         }
         char returnType = types[0];
-        NSString *name = NSStringFromSelector(selector).lowercaseString;
+        NSString *name = NSStringFromSelector(selector);
+        NSString *lower = name.lowercaseString;
 
-        if (JBNameContainsToken(name, JBAdListTokens())) {
-            if (returnType == '@') {
-                class_replaceMethod(cls, selector, (IMP)JBReturnEmptyArray, types);
+        // 1) 免广告权益判定 → YES（安卓 hasNoAdFollAllScene / isVip 等价）
+        if (returnType == 'B' || returnType == 'c') {
+            if (JBNameContainsToken(lower, JBVipEntitlementTokens())) {
+                if (JBMarkHooked(cls, selector)) {
+                    class_replaceMethod(cls, selector, (IMP)JBReturnTrue, types);
+                    [JBLogger log:@"VIP/NOAD YES -> %@ -%@", className, name];
+                }
+                continue;
             }
-            continue;
-        }
-        if (JBNameContainsToken(name, JBAdDecisionTokens())) {
-            if (returnType == 'B' || returnType == 'c') {
-                class_replaceMethod(cls, selector, (IMP)JBReturnFalse, types);
+            // 2) 广告展示/存在判定 → NO
+            if (JBNameContainsToken(lower, JBAdDecisionTokens())) {
+                if (JBMarkHooked(cls, selector)) {
+                    class_replaceMethod(cls, selector, (IMP)JBReturnFalse, types);
+                    [JBLogger log:@"AD NO -> %@ -%@", className, name];
+                }
+                continue;
             }
-            continue;
         }
-        if (JBNameContainsToken(name, JBAdDataTokens())) {
-            if (returnType == '@') {
+        // 3) 广告数据对象 → nil
+        if (returnType == '@' && JBNameContainsToken(lower, JBAdDataTokens())) {
+            if (JBMarkHooked(cls, selector)) {
                 class_replaceMethod(cls, selector, (IMP)JBReturnNil, types);
+                [JBLogger log:@"AD DATA nil -> %@ -%@", className, name];
+            }
+            continue;
+        }
+        // 4) 广告列表 → 空数组
+        if (returnType == '@' && JBNameContainsToken(lower, JBAdListTokens())) {
+            if (JBMarkHooked(cls, selector)) {
+                class_replaceMethod(cls, selector, (IMP)JBReturnEmptyArray, types);
+                [JBLogger log:@"AD LIST empty -> %@ -%@", className, name];
             }
         }
     }
@@ -170,8 +231,9 @@ static BOOL JBIsAppOwnClass(Class cls) {
 }
 
 + (void)hookAdPlayerClass:(Class)cls {
-    NSString *className = NSStringFromClass(cls).lowercaseString;
-    if (!JBNameContainsToken(className, JBAdPlayerClassTokens())) {
+    NSString *className = NSStringFromClass(cls);
+    NSString *lowerClass = className.lowercaseString;
+    if (!JBNameContainsToken(lowerClass, JBAdPlayerClassTokens())) {
         return;
     }
     unsigned int count = 0;
@@ -185,19 +247,19 @@ static BOOL JBIsAppOwnClass(Class cls) {
         if (types == NULL) {
             continue;
         }
-        // 只拦无参方法，避免参数签名不匹配
-        if (method_getNumberOfArguments(methods[i]) != 2) {
+        if (method_getNumberOfArguments(methods[i]) != 2 || types[0] != 'v') {
             continue;
         }
-        if (types[0] != 'v') {
-            continue;
-        }
-        NSString *name = NSStringFromSelector(selector).lowercaseString;
-        if ([name hasPrefix:@"play"] || [name hasPrefix:@"start"] ||
-            [name hasPrefix:@"show"] || [name hasPrefix:@"load"] ||
-            [name hasPrefix:@"insert"] || [name hasPrefix:@"request"] ||
-            [name hasPrefix:@"report"]) {
-            class_replaceMethod(cls, selector, (IMP)JBReturnVoid, types);
+        NSString *name = NSStringFromSelector(selector);
+        NSString *lower = name.lowercaseString;
+        if ([lower hasPrefix:@"play"] || [lower hasPrefix:@"start"] ||
+            [lower hasPrefix:@"show"] || [lower hasPrefix:@"load"] ||
+            [lower hasPrefix:@"insert"] || [lower hasPrefix:@"request"] ||
+            [lower hasPrefix:@"report"]) {
+            if (JBMarkHooked(cls, selector)) {
+                class_replaceMethod(cls, selector, (IMP)JBReturnVoid, types);
+                [JBLogger log:@"AD PLAYER noop -> %@ -%@", className, name];
+            }
         }
     }
     free(methods);
@@ -209,6 +271,9 @@ static BOOL JBIsAppOwnClass(Class cls) {
         return;
     }
     Class *classes = (Class *)malloc(sizeof(Class) * (size_t)count);
+    if (classes == NULL) {
+        return;
+    }
     count = objc_getClassList(classes, count);
 
     NSUInteger scanned = 0;
@@ -222,7 +287,8 @@ static BOOL JBIsAppOwnClass(Class cls) {
         scanned++;
     }
     free(classes);
-    NSLog(@"[JBTweakTemplate] ad suppressor scanned %lu app classes", (unsigned long)scanned);
+    [JBLogger log:@"runtime scan: %lu app classes, %lu methods hooked",
+     (unsigned long)scanned, (unsigned long)JBHookedSet().count];
 }
 
 + (void)install {
@@ -235,18 +301,20 @@ static BOOL JBIsAppOwnClass(Class cls) {
             CFRelease(value);
         }
         if (!enabled) {
-            NSLog(@"[JBTweakTemplate] ad suppressor disabled");
+            [JBLogger log:@"ad suppressor disabled"];
             return;
         }
-        // 后台线程扫描，避免拖慢启动
-        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-            [self scanRuntime];
-            // 启动后再扫一次，覆盖延迟加载的类
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(4.0 * NSEC_PER_SEC)),
+        // 多次扫描：覆盖启动后动态注册的 ObjC / Swift 桥接类
+        NSArray<NSNumber *> *delays = @[@0.3, @2.0, @6.0, @12.0];
+        for (NSNumber *delay in delays) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
+                                         (int64_t)(delay.doubleValue * NSEC_PER_SEC)),
                            dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-                [self scanRuntime];
+                @autoreleasepool {
+                    [self scanRuntime];
+                }
             });
-        });
+        }
     });
 }
 

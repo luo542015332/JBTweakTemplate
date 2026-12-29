@@ -56,6 +56,18 @@
 		</dict>
 		<dict>
 			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>defaults</key>
+			<string>com.local.jbtweaktemplate</string>
+			<key>key</key>
+			<string>FeedFilterEnabled</string>
+			<key>label</key>
+			<string>Filter Feed Ad Data</string>
+			<key>default</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
 			<string>Custom URL Keywords (comma separated, blank = defaults)</string>
