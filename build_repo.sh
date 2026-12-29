@@ -3,9 +3,10 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 export THEOS="${THEOS:-$HOME/theos}"
+export THEOS_PACKAGE_SCHEME=roothide
 
 make clean || true
-make package
+make package THEOS_PACKAGE_SCHEME=roothide
 
 mkdir -p repo
 rm -f repo/*.deb
@@ -13,24 +14,36 @@ cp packages/*.deb repo/
 
 cd repo
 
-# Theos 只在 control 里写主架构 iphoneos-arm64，而产物已是 arm64 + arm64e 的 fat 包。
-# 在 arm64e 设备（A12 及以上）上 Sileo 会报「不受支持的架构」，这里重写 Architecture。
-ARCHES="iphoneos-arm64 iphoneos-arm64e"
+# roothide 包：Irisin 的 roothide 布局使用 iphoneos-arm64e，
+# 同时给所有 dylib / preference bundle 补 CS_ADHOC 签名标志（vphone 环境要求）。
+ARCH="iphoneos-arm64e"
+LDID="${THEOS}/bin/ldid"
+if [ ! -x "$LDID" ]; then
+    LDID="$(command -v ldid || true)"
+fi
 
 for deb in *.deb; do
     tmp="$(mktemp -d)"
     dpkg-deb -R "$deb" "$tmp/pkg" >/dev/null
-    if ! grep -q '^Architecture:.*iphoneos-arm64e' "$tmp/pkg/DEBIAN/control"; then
-        sed -i.bak "s/^Architecture:.*/Architecture: ${ARCHES}/" "$tmp/pkg/DEBIAN/control"
+
+    if grep -q '^Architecture:' "$tmp/pkg/DEBIAN/control"; then
+        sed -i.bak "s/^Architecture:.*/Architecture: ${ARCH}/" "$tmp/pkg/DEBIAN/control"
         rm -f "$tmp/pkg/DEBIAN/control.bak"
-        newdeb="$(echo "$deb" | sed -E 's/_iphoneos-arm64(64e)?\.deb$/_iphoneos-arm64.deb/')"
-        rm -f "$newdeb"
-        dpkg-deb -b "$tmp/pkg" "$newdeb" >/dev/null
-        if [ "$newdeb" != "$deb" ]; then
-            rm -f "$deb"
-        fi
-        echo "patched architecture: $newdeb"
     fi
+
+    if [ -n "$LDID" ]; then
+        while IFS= read -r -d '' macho; do
+            "$LDID" -Cadhoc -S "$macho" || echo "ldid skip: $macho"
+        done < <(find "$tmp/pkg" -type f \( -name '*.dylib' -o -path '*/PreferenceBundles/*' -type f \) -print0 2>/dev/null || true)
+    fi
+
+    newdeb="$(echo "$deb" | sed -E 's/_iphoneos-arm64(64e)?\.deb$/_iphoneos-arm64e.deb/')"
+    rm -f "$newdeb"
+    dpkg-deb -b "$tmp/pkg" "$newdeb" >/dev/null
+    if [ "$newdeb" != "$deb" ]; then
+        rm -f "$deb"
+    fi
+    echo "roothide package: $newdeb"
     rm -rf "$tmp"
 done
 
@@ -49,9 +62,9 @@ Origin: JBTweakTemplate
 Label: JBTweakTemplate
 Suite: stable
 Codename: stable
-Architectures: iphoneos-arm64 iphoneos-arm64e
+Architectures: ${ARCH}
 Components: main
-Description: JBTweakTemplate jailbreak repository
+Description: JBTweakTemplate jailbreak repository (roothide)
 Date: $(date -Ru)
 MD5Sum:
  ${MD5_PKG} ${SIZE_PKG} Packages

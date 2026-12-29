@@ -23,7 +23,7 @@ jobs:
       - name: Install Theos and repo tools
         run: |
           export THEOS="$HOME/theos"
-          curl -fsSL https://raw.githubusercontent.com/theos/theos/master/bin/install-theos | bash
+          curl -fsSL https://raw.githubusercontent.com/roothide/theos/master/bin/install-theos | bash
           sudo apt-get install -y dpkg-dev
 
       - name: Build deb and generate APT repo
