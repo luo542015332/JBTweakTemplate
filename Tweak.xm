@@ -1,5 +1,7 @@
 #import <UIKit/UIKit.h>
 #import <WebKit/WebKit.h>
+#include <stdio.h>
+#include <syslog.h>
 #import "AdBlockManager.h"
 #import "AdSuppressor.h"
 #import "JBAdLandingGuard.h"
@@ -337,6 +339,23 @@ static void JBScanAdOverlaysThrottled(void) {
 %end
 
 %ctor {
+    // 纯 C 探针：不依赖 Foundation / 业务代码，只要 dylib 被 dlopen 就必落盘
+    {
+        const char *bundle = [[[NSBundle mainBundle] bundleIdentifier] ?: @"?" UTF8String];
+        const char *paths[] = {
+            "/var/mobile/Documents/JB_PROBE.txt",
+            "/var/mobile/Media/JB_PROBE.txt",
+            "/tmp/JB_PROBE.txt"
+        };
+        for (int i = 0; i < 3; i++) {
+            FILE *fp = fopen(paths[i], "w");
+            if (fp) {
+                fprintf(fp, "JBTweakTemplate CTOR RAN\nbundle=%s\n", bundle ? bundle : "?");
+                fclose(fp);
+            }
+        }
+        syslog(LOG_ERR, "[JBTweakTemplate] CTOR PROBE RAN bundle=%s", bundle ? bundle : "?");
+    }
     [JBAdBlockManager registerProtocol];
     [JBAdSuppressor install];
     [JBLogger log:@"=== INJECTED === enabled=%d bundle=%@ logPath=%@",

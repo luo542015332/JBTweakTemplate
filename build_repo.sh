@@ -31,6 +31,14 @@ for deb in *.deb; do
         rm -f "$tmp/pkg/DEBIAN/control.bak"
     fi
 
+    # 双路径兜底：roothide 用 Library/...，rootless 兼容层扫 /var/jb/Library/...
+    # 两份都放，避免注入器扫不到导致完全不加载
+    if [ -d "$tmp/pkg/Library/MobileSubstrate/DynamicLibraries" ]; then
+        mkdir -p "$tmp/pkg/var/jb/Library/MobileSubstrate/DynamicLibraries"
+        cp -f "$tmp/pkg/Library/MobileSubstrate/DynamicLibraries/"* \
+              "$tmp/pkg/var/jb/Library/MobileSubstrate/DynamicLibraries/" 2>/dev/null || true
+    fi
+
     if [ -n "$LDID" ]; then
         while IFS= read -r -d '' macho; do
             "$LDID" -Cadhoc -S "$macho" || echo "ldid skip: $macho"
