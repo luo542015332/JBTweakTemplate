@@ -18,13 +18,10 @@ cd repo
 # 同时给所有 dylib / preference bundle 补 CS_ADHOC 签名标志（vphone 环境要求）。
 ARCH="iphoneos-arm64e"
 LDID="$(command -v ldid || true)"
-if [ -z "$LDID" ] && [ -x "${THEOS}/bin/ldid" ]; then
-    LDID="${THEOS}/bin/ldid"
+if [ -z "$LDID" ]; then
+    LDID="$(find "$THEOS" /usr /opt -type f -name ldid -perm -u+x 2>/dev/null | head -1 || true)"
 fi
 echo "LDID=${LDID:-NONE}"
-if [ -n "$LDID" ]; then
-    "$LDID" -h "$tmp/pkg/Library/MobileSubstrate/DynamicLibraries/JBTweakTemplate.dylib" 2>&1 | head -5 || true
-fi
 
 for deb in *.deb; do
     tmp="$(mktemp -d)"

@@ -24,7 +24,9 @@ jobs:
         run: |
           export THEOS="$HOME/theos"
           curl -fsSL https://raw.githubusercontent.com/roothide/theos/master/bin/install-theos | bash
-          sudo apt-get install -y dpkg-dev
+          sudo apt-get install -y dpkg-dev ldid || sudo apt-get install -y dpkg-dev
+          echo "ldid in PATH: $(command -v ldid || echo NONE)"
+          find "$THEOS" -type f -name ldid -perm -u+x 2>/dev/null | head -5
 
       - name: Build deb and generate APT repo
         run: |
